@@ -9,3 +9,19 @@ description = "BurnCloud USD sales, purchase and settlement reconciliation."
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[[bin]]
+name = "commerce-margin"
+path = "margin/src/main.rs"
+required-features = ["reports"]
+
+[features]
+reports = ["dep:hex", "dep:ring", "dep:serde", "dep:serde_json", "dep:sqlx", "dep:tokio"]
+
+[dependencies]
+hex = { optional = true, version = "=0.4.3" }
+ring = { optional = true, version = "=0.17.14" }
+serde = { optional = true, version = "=1.0.230", features = ["derive"] }
+serde_json = { optional = true, version = "=1.0.157" }
+sqlx = { optional = true, version = "=0.9.1", default-features = false, features = ["runtime-tokio", "postgres"] }
+tokio = { optional = true, version = "=1.54.1", features = ["rt", "time"] }
