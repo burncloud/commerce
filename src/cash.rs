@@ -344,7 +344,10 @@ impl State {
             let trade_key = self.bills.get(&key).ok_or(Error::Missing)?;
             let line = self.orders.get(trade_key).ok_or(Error::Missing)?;
             let invoice = line.invoice.as_ref().ok_or(Error::Missing)?;
-            if batch.at_ms < invoice.at_ms {
+            if line.dispute.is_some() {
+                return Err(Error::Conflict);
+            }
+            if batch.at_ms < line.reviewed_at {
                 return Err(Error::OutOfTerm);
             }
             if self.money.settled.insert(key, batch.id.clone()).is_some() {

@@ -24,6 +24,7 @@ mod tests {
 mod cash;
 mod entries;
 mod journal;
+mod reconciliation;
 mod report;
 mod state;
 
@@ -31,6 +32,7 @@ pub use cash::{Movement, Nanos, Settlement};
 use entries::Entry;
 pub use entries::{Contract, Invoice, Side, Trade};
 use journal::Journal;
+pub use reconciliation::{Difference, Dispute, Reference, Source};
 pub use report::{Balances, By, Flows, Margin, Statement, Trace};
 use state::State;
 use std::{

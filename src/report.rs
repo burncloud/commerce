@@ -57,6 +57,8 @@ pub struct Trace {
     pub purchase: Contract,
     /// Final supplier document when received.
     pub invoice: Option<Invoice>,
+    /// Open case blocking supplier payment, if any.
+    pub dispute: Option<String>,
     /// Matching batch if settlement is confirmed.
     pub batch: Option<String>,
     /// Amount of the sale not yet covered by receipts.
@@ -210,6 +212,7 @@ impl Book {
             sale: get(&line.trade.sale)?,
             purchase: get(&line.trade.purchase)?,
             invoice: line.invoice.clone(),
+            dispute: line.dispute.clone(),
             batch,
             receivable: line.receivable,
             refunded: line.refunded,
@@ -239,7 +242,7 @@ impl Book {
             row.orders += 1;
             row.revenue += u128::from(line.trade.revenue) - u128::from(line.refunded);
             row.estimated_cost += u128::from(line.trade.estimated);
-            if let Some(bill) = &line.invoice {
+            if let Some(bill) = line.invoice.as_ref().filter(|_| line.dispute.is_none()) {
                 row.confirmed_cost += u128::from(bill.amount);
                 if line.trade.revenue == 0 {
                     row.zero_revenue_cost += u128::from(bill.amount);
