@@ -1,23 +1,26 @@
 //! Reconstruct validated documents in posting order.
 use crate::entries::valid;
 use crate::{Contract, Entry, Error, Invoice, Profit, Result, Side, Trade, Write};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub(super) struct State {
     pub(super) contracts: BTreeMap<String, Contract>,
     pub(super) orders: BTreeMap<(String, String), Line>,
-    bills: BTreeSet<(String, String)>,
+    pub(super) bills: BTreeMap<(String, String), (String, String)>,
+    pub(super) money: crate::cash::Cash,
 }
 
 pub(super) struct Line {
     pub(super) trade: Trade,
+    pub(super) receivable: u64,
+    pub(super) refunded: u64,
     pub(super) invoice: Option<Invoice>,
 }
 
 impl Line {
     pub(super) fn profit(&self) -> Profit {
-        let sales = i128::from(self.trade.revenue);
+        let sales = i128::from(self.trade.revenue) - i128::from(self.refunded);
         Profit {
             estimated: sales - i128::from(self.trade.estimated),
             actual: self.invoice.as_ref().map(|i| sales - i128::from(i.amount)),
@@ -56,6 +59,7 @@ impl State {
 
     pub(super) fn apply(&mut self, entry: Entry) -> Result<Write> {
         match entry {
+            Entry::Cash(m) => self.record(m),
             Entry::Contract(c) => self.add_contract(c),
             Entry::Trade(t) => self.add_trade(t),
             Entry::Invoice(i) => self.add_invoice(i),
@@ -114,6 +118,8 @@ impl State {
         self.orders.insert(
             key,
             Line {
+                receivable: t.revenue,
+                refunded: 0,
                 trade: t,
                 invoice: None,
             },
@@ -142,7 +148,14 @@ impl State {
         if i.at_ms < line.trade.at_ms {
             return Err(Error::OutOfTerm);
         }
-        if !self.bills.insert((i.supplier.clone(), i.id.clone())) {
+        if self
+            .bills
+            .insert(
+                (i.supplier.clone(), i.id.clone()),
+                (i.account.clone(), i.request.clone()),
+            )
+            .is_some()
+        {
             return Err(Error::Conflict);
         }
         line.invoice = Some(i);

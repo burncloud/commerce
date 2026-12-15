@@ -21,10 +21,12 @@ mod tests {
     }
 }
 
+mod cash;
 mod entries;
 mod journal;
 mod state;
 
+pub use cash::{Movement, Nanos, Settlement};
 use entries::Entry;
 pub use entries::{Contract, Invoice, Side, Trade};
 use journal::Journal;
