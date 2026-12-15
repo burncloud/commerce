@@ -4,7 +4,7 @@
 
 ## 网关按账户核算毛利
 
-本仓库的 Book 处理已验证的单据。网关账单验签和财务导入工具另行交付。
+使用 [commerce-margin](margin/README.md) 从网关的只读快照核对签名账单。报表支持同一请求的多次派发，按客户、请求、模型、渠道列示。失败收费要有独立财务签名。默认查询不会向本地 Book 入账。受控财务导入另见 [批次协议](margin/POST.md)。
 
 ## 本地 Book 业务流
 
@@ -25,7 +25,7 @@
 | 5.8-05 | Credit 和 reconcile。reconciliation.rs 验钱包与银行金额差、漏记和重复 | 真实收款单、签名、生产钱包对接 |
 | 5.8-06、07、08 | Advance、Settlement、available_advance。payments.rs 验预付冲抵、重复回单、并发重复支付和批次溢出 | 外部付款接口与跨机幂等 |
 | 5.8-09、10、11 | invoice、profit。orders.rs 和 payments.rs 验未知成本、实收、已结、退款和负毛利 | 正式核准的会计凭证及多采购行分摊 |
-| 5.8-12、13、14 | Book::margins 按服务期间汇总已确认成本与毛利 | 网关签名账单与外部财务授权 |
+| 5.8-12、13、14 | margins 和 commerce-margin。验同号跨客户、失败费、渠道归属、签名授权、异币拒绝 | 生产规模与组织身份隔离 |
 | 5.8-15 | reconcile、dispute、resolve。reconciliation.rs 验多方核差、冻结和恢复 | 第三方原始文件认证与调账 |
 | 5.8-16、17、18 | 仅下方待定技术设计，无运行实现 | 先由业务方明确规则 |
 | 5.8-19 | statement。report.rs 验期初、变动、期末、迟到发票与锁账 | 外部总账、法定报表及跨币种规则 |
@@ -44,7 +44,7 @@
 
 ## 复验
 
-从本仓库根目录运行，Rust 1.100.0。Book 库无第三方依赖。
+从本仓库根目录运行，Rust 1.100.0。Book 库无第三方依赖。commerce-margin 使用交付包内已锁定的离线依赖。
 
 ```bash
 cargo fmt --all --check
