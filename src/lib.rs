@@ -21,10 +21,12 @@ mod tests {
     }
 }
 
+mod cash;
 mod entries;
 mod journal;
 mod state;
 
+pub use cash::{Movement, Nanos, Settlement};
 use entries::Entry;
 pub use entries::{Contract, Invoice, Side, Trade};
 use journal::Journal;
@@ -47,6 +49,8 @@ pub enum Error {
     Conflict,
     /// The input violates the document format.
     Invalid,
+    /// Payment, source or allocation amounts do not reconcile.
+    Mismatch,
     /// A required source document does not exist.
     Missing,
     /// The party, channel or model does not match the underlying order.
