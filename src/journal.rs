@@ -23,7 +23,10 @@ fn sync_dir(path: &Path) -> Result<()> {
     #[cfg(unix)]
     File::open(path)?.sync_all()?;
     #[cfg(not(unix))]
-    let _ = path;
+    OpenOptions::new()
+        .write(true)
+        .open(path.join("commerce.usd"))?
+        .sync_all()?;
     Ok(())
 }
 

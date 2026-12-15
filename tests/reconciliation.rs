@@ -141,3 +141,36 @@ fn all_nanos_are_exact_through_reopen_including_u64_max() {
     }
     assert!(b.book.statement(0, 15).unwrap().closing.payable > u128::from(u64::MAX));
 }
+
+#[test]
+fn review_evidence_is_single_use_across_reopened_cases() {
+    let b = setup();
+    b.book.trade(trade()).unwrap();
+    b.book.invoice(invoice()).unwrap();
+    let issue = |id: &str, evidence: &str, at_ms| Dispute {
+        id: id.into(),
+        supplier: "vendor".into(),
+        invoice: "bill1".into(),
+        evidence: evidence.into(),
+        at_ms,
+    };
+    b.book.dispute(issue("case", "doc1", 12)).unwrap();
+    b.book.resolve("case", "doc2", 13).unwrap();
+    let book = Book::open(&b.dir).unwrap();
+    for previous in ["doc1", "doc2"] {
+        assert!(matches!(
+            book.dispute(issue("again", previous, 14)),
+            Err(Error::Conflict)
+        ));
+    }
+    book.dispute(issue("again", "doc3", 14)).unwrap();
+    for previous in ["doc1", "doc2"] {
+        assert!(matches!(
+            book.resolve("again", previous, 15),
+            Err(Error::Conflict)
+        ));
+    }
+    assert_eq!(book.profit("alice", "req1").unwrap().actual, None);
+    book.resolve("again", "doc4", 15).unwrap();
+    assert_eq!(book.resolve("again", "doc4", 15).unwrap(), Write::Replay);
+}

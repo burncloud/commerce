@@ -200,3 +200,43 @@ fn public_balance_input_overflow_and_inconsistent_flows_are_errors() {
         Err(Error::Overflow)
     ));
 }
+
+#[test]
+fn no_posting_can_escape_the_last_half_open_period() {
+    let b = setup();
+    let book = &b.book;
+    book.trade(trade()).unwrap();
+    let mut i = invoice();
+    i.at_ms = u64::MAX;
+    assert!(matches!(book.invoice(i), Err(Error::OutOfTerm)));
+    let advance = |at_ms| Movement::Advance {
+        receipt: "latest".into(),
+        supplier: "vendor".into(),
+        at_ms,
+        amount: Nanos(77),
+    };
+    assert!(matches!(
+        book.movement(advance(u64::MAX)),
+        Err(Error::OutOfTerm)
+    ));
+    book.movement(advance(u64::MAX - 1)).unwrap();
+    assert_eq!(book.statement(0, u64::MAX).unwrap().closing.prepaid, 77);
+    assert_eq!(
+        book.available_advance("vendor", "latest").unwrap(),
+        Nanos(77)
+    );
+    book.close_before(u64::MAX).unwrap();
+    let late = Movement::Advance {
+        receipt: "ghost".into(),
+        supplier: "vendor".into(),
+        at_ms: u64::MAX,
+        amount: Nanos(77),
+    };
+    assert!(matches!(book.movement(late), Err(Error::OutOfTerm)));
+    assert!(matches!(
+        Book::open(&b.dir)
+            .unwrap()
+            .available_advance("vendor", "ghost"),
+        Err(Error::Missing)
+    ));
+}
