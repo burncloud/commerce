@@ -57,6 +57,8 @@ pub struct Trace {
     pub purchase: Contract,
     /// Final supplier document when received.
     pub invoice: Option<Invoice>,
+    /// Open case blocking supplier payment, if any.
+    pub dispute: Option<String>,
     /// Matching batch if settlement is confirmed.
     pub batch: Option<String>,
     /// Amount of the sale not yet covered by receipts.
@@ -210,6 +212,7 @@ impl Book {
             sale: get(&line.trade.sale)?,
             purchase: get(&line.trade.purchase)?,
             invoice: line.invoice.clone(),
+            dispute: line.dispute.clone(),
             batch,
             receivable: line.receivable,
             refunded: line.refunded,

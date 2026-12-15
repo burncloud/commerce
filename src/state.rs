@@ -13,6 +13,8 @@ pub(super) struct State {
 }
 
 pub(super) struct Line {
+    pub(super) dispute: Option<String>,
+    pub(super) reviewed_at: u64,
     pub(super) trade: Trade,
     pub(super) receivable: u64,
     pub(super) refunded: u64,
@@ -133,6 +135,8 @@ impl State {
         self.orders.insert(
             key,
             Line {
+                dispute: None,
+                reviewed_at: 0,
                 receivable: t.revenue,
                 refunded: 0,
                 trade: t,
@@ -173,6 +177,7 @@ impl State {
         {
             return Err(Error::Conflict);
         }
+        line.reviewed_at = i.at_ms;
         line.invoice = Some(i);
         Ok(Write::Recorded)
     }
