@@ -47,6 +47,8 @@ pub enum Error {
     Conflict,
     /// The input violates the document format.
     Invalid,
+    /// Payment, source or allocation amounts do not reconcile.
+    Mismatch,
     /// A required source document does not exist.
     Missing,
     /// The party, channel or model does not match the underlying order.
