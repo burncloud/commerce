@@ -266,6 +266,20 @@ impl<'a> Charges<'a> {
         }))
     }
 
+    pub(super) fn unmatched(&self) -> Result<Vec<serde_json::Value>> {
+        ensure(self.approvals.is_empty(), INVALID)?;
+        let mut rows = Vec::new();
+        for doc in self.verified.values() {
+            for (trace, line) in &doc.lines {
+                rows.push(serde_json::json!({"request":null,"trace":trace,"supplier":doc.control.supplier,
+                    "channel":doc.control.channel,"statement_id":doc.control.statement_id,"line":line.id,
+                    "model":line.model,"usage":line.usage(),"billed_nanos":line.cost_nanos,
+                    "reason":"no_local_match","statement_sha256":doc.sha256}));
+            }
+        }
+        Ok(rows)
+    }
+
     pub(super) fn finish(self) -> Result<()> {
         ensure(
             self.approvals.is_empty() && self.verified.values().all(|doc| doc.lines.is_empty()),

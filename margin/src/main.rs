@@ -1,4 +1,4 @@
-//! Authenticated gateway reports.
+//! Authenticated gateway reports and optional private commercial imports.
 use ring::signature::{UnparsedPublicKey, ED25519};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 mod account;
 mod evidence;
+mod post;
 mod report;
 
 type Result<T> = std::result::Result<T, &'static str>;
@@ -100,9 +101,10 @@ impl Permit {
 
 struct Snapshot {
     rows: Vec<sqlx::postgres::PgRow>,
+    credits: BTreeMap<String, u64>,
 }
 
-async fn snapshot(p: &Permit) -> Result<Snapshot> {
+async fn snapshot(p: &Permit, posting: bool) -> Result<Snapshot> {
     let url = std::env::var("DATABASE_URL").map_err(|_| STORAGE)?;
     let mut db = PgConnection::connect(&url).await.map_err(|_| STORAGE)?;
     let mut tx = db.begin().await.map_err(|_| STORAGE)?;
@@ -131,9 +133,27 @@ async fn snapshot(p: &Permit) -> Result<Snapshot> {
         .fetch_all(&mut *tx)
         .await
         .map_err(|_| STORAGE)?;
+    let mut credits = BTreeMap::new();
+    if posting {
+        for row in sqlx::query("SELECT c.credit_id,e.amount FROM credits c
+           LEFT JOIN entries e ON e.account_id=c.account AND e.reference_kind='credit' AND e.reference=c.credit_id
+            AND e.currency=c.currency AND e.amount=c.amount AND e.at=c.at AND e.account_kind='available' AND e.direction='credit'
+           WHERE c.account=$1 AND c.currency='usd' AND c.at >= $2 AND c.at < $3
+           LIMIT 4097")
+            .bind(&p.account).bind(p.from_ms).bind(p.until_ms)
+            .fetch_all(&mut *tx).await.map_err(|_| STORAGE)? {
+            let id:String=row.try_get(0).map_err(|_| STORAGE)?;
+            let amount:i64=row.try_get(1).map_err(|_| STORAGE)?;
+            ensure(credits.insert(id,u64::try_from(amount).map_err(|_| STORAGE)?).is_none(),STORAGE)?;
+        }
+        ensure(credits.len() <= LIMIT, STORAGE)?;
+    }
     tx.commit().await.map_err(|_| STORAGE)?;
-    ensure(!rows.is_empty() && rows.len() <= LIMIT, STORAGE)?;
-    Ok(Snapshot { rows })
+    ensure(
+        (posting || !rows.is_empty()) && rows.len() <= LIMIT,
+        STORAGE,
+    )?;
+    Ok(Snapshot { rows, credits })
 }
 
 fn read(mut reader: impl Read, max: u64) -> Result<String> {
@@ -149,6 +169,9 @@ fn read(mut reader: impl Read, max: u64) -> Result<String> {
 
 fn run() -> Result<(Value, bool)> {
     let mut args = std::env::args_os().skip(1);
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--post")) {
+        return post::run();
+    }
     let (Some(control), Some(envelopes), None) = (args.next(), args.next(), args.next()) else {
         return Err("usage: commerce-margin CONTROL.json STATEMENTS.json");
     };
@@ -171,7 +194,7 @@ fn run() -> Result<(Value, bool)> {
         .build()
         .map_err(|_| STORAGE)?;
     let rows = runtime.block_on(async {
-        tokio::time::timeout(Duration::from_secs(45), snapshot(&policy))
+        tokio::time::timeout(Duration::from_secs(45), snapshot(&policy, false))
             .await
             .map_err(|_| STORAGE)?
     })?;

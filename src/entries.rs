@@ -3,6 +3,8 @@ use crate::{Error, Result};
 
 /// Which side of a transaction the contract governs.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "reports", derive(serde::Deserialize))]
+#[cfg_attr(feature = "reports", serde(deny_unknown_fields))]
 pub enum Side {
     /// Customer sales.
     Sale,
@@ -13,6 +15,8 @@ pub enum Side {
 /// A unique contract revision for one party, official model and actual channel.
 /// The UTC millisecond interval includes its start and excludes its end.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "reports", derive(serde::Deserialize))]
+#[cfg_attr(feature = "reports", serde(deny_unknown_fields))]
 pub struct Contract {
     /// Immutable source reference.
     pub id: String,

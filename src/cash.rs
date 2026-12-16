@@ -6,11 +6,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// An imported amount is always denominated in USD nanos.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+#[cfg_attr(feature = "reports", derive(serde::Deserialize))]
 pub struct Nanos(pub u64);
 
 /// One locally verified movement or accounting allocation.
 /// Source references for bank movements must include the relevant issuer namespace.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "reports", derive(serde::Deserialize))]
+#[cfg_attr(feature = "reports", serde(deny_unknown_fields))]
 pub enum Movement {
     /// A wallet credit reconciled to one received bank payment.
     Credit {
@@ -70,6 +73,8 @@ pub enum Movement {
 
 /// Confirmation of disbursement. Cash plus advance applied must equal the bills.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "reports", derive(serde::Deserialize))]
+#[cfg_attr(feature = "reports", serde(deny_unknown_fields))]
 pub struct Settlement {
     /// Unique batch reference.
     pub id: String,
