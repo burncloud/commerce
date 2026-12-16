@@ -242,7 +242,7 @@ impl Book {
             row.orders += 1;
             row.revenue += u128::from(line.trade.revenue) - u128::from(line.refunded);
             row.estimated_cost += u128::from(line.trade.estimated);
-            if let Some(bill) = &line.invoice {
+            if let Some(bill) = line.invoice.as_ref().filter(|_| line.dispute.is_none()) {
                 row.confirmed_cost += u128::from(bill.amount);
                 if line.trade.revenue == 0 {
                     row.zero_revenue_cost += u128::from(bill.amount);

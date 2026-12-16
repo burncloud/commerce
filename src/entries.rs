@@ -76,6 +76,8 @@ pub(super) enum Entry {
     Invoice(Invoice),
     Cash(crate::Movement),
     Close(u64),
+    Dispute(crate::Dispute),
+    Resolve(String, String, u64),
 }
 
 pub(super) fn valid(id: &str) -> bool {
@@ -92,6 +94,11 @@ fn number(raw: &str) -> Result<u64> {
 impl Entry {
     pub(super) fn encode(&self) -> String {
         match self {
+            Self::Dispute(d) => format!(
+                "Q|{}|{}|{}|{}|{}",
+                d.id, d.supplier, d.invoice, d.evidence, d.at_ms
+            ),
+            Self::Resolve(id, evidence, at) => format!("V|{id}|{evidence}|{at}"),
             Self::Close(at) => format!("L|{at}"),
             Self::Cash(m) => m.encode(),
             Self::Contract(c) => format!(
@@ -153,6 +160,14 @@ impl Entry {
                 at_ms: number(at)?,
                 amount: number(amount)?,
             }),
+            ["Q", id, supplier, invoice, evidence, at] => Self::Dispute(crate::Dispute {
+                id: (*id).into(),
+                supplier: (*supplier).into(),
+                invoice: (*invoice).into(),
+                evidence: (*evidence).into(),
+                at_ms: number(at)?,
+            }),
+            ["V", id, evidence, at] => Self::Resolve((*id).into(), (*evidence).into(), number(at)?),
             ["L", at] => Self::Close(number(at)?),
             other => Self::Cash(crate::Movement::decode(other)?),
         };

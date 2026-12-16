@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub(super) struct State {
+    pub(super) disputes: BTreeMap<String, crate::Dispute>,
+    pub(super) resolutions: BTreeMap<String, (String, u64)>,
     pub(super) locked_before: u64,
     pub(super) contracts: BTreeMap<String, Contract>,
     pub(super) orders: BTreeMap<(String, String), Line>,
@@ -26,7 +28,11 @@ impl Line {
         let sales = i128::from(self.trade.revenue) - i128::from(self.refunded);
         Profit {
             estimated: sales - i128::from(self.trade.estimated),
-            actual: self.invoice.as_ref().map(|i| sales - i128::from(i.amount)),
+            actual: self
+                .invoice
+                .as_ref()
+                .filter(|_| self.dispute.is_none())
+                .map(|i| sales - i128::from(i.amount)),
         }
     }
 }
@@ -62,6 +68,8 @@ impl State {
 
     pub(super) fn apply(&mut self, entry: Entry) -> Result<Write> {
         let (at, outcome) = match entry {
+            Entry::Dispute(d) => (d.at_ms, self.dispute(d)?),
+            Entry::Resolve(id, evidence, at) => (at, self.resolve(id, evidence, at)?),
             Entry::Trade(t) => (t.at_ms, self.add_trade(t)?),
             Entry::Invoice(i) => (i.at_ms, self.add_invoice(i)?),
             Entry::Cash(m) => (m.at(), self.record(m)?),
