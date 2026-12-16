@@ -258,8 +258,22 @@ impl Book {
     /// # Errors
     /// Rejects invalid ranges, inconsistent balances or journal failures.
     pub fn statement(&self, start: u64, end: u64) -> Result<Statement> {
+        self.read()?.statement(start, end)
+    }
+
+    /// Permanently reject new financial entries dated before this UTC millisecond.
+    /// Only call after approval of the reconciled period. Exact replays remain valid.
+    /// # Errors
+    /// A decreasing or zero watermark, or a journal failure, returns an error.
+    pub fn close_before(&self, end: u64) -> Result<Write> {
+        self.post(Entry::Close(end))
+    }
+}
+
+impl State {
+    pub(super) fn statement(&self, start: u64, end: u64) -> Result<Statement> {
         let range = between(start, end)?;
-        let state = self.read()?;
+        let state = self;
         let opening = Balances::default().apply(state.flows(0..start))?;
         let changes = state.flows(range);
         let closing = opening.apply(changes)?;
@@ -272,13 +286,5 @@ impl Book {
             closing,
             locked_before: state.locked_before,
         })
-    }
-
-    /// Permanently reject new financial entries dated before this UTC millisecond.
-    /// Only call after approval of the reconciled period. Exact replays remain valid.
-    /// # Errors
-    /// A decreasing or zero watermark, or a journal failure, returns an error.
-    pub fn close_before(&self, end: u64) -> Result<Write> {
-        self.post(Entry::Close(end))
     }
 }

@@ -133,6 +133,9 @@ impl State {
         if d.at_ms < line.reviewed_at {
             return Err(Error::OutOfTerm);
         }
+        if !self.case_evidence.insert(d.evidence.clone()) {
+            return Err(Error::Conflict);
+        }
         line.dispute = Some(d.id.clone());
         self.disputes.insert(d.id.clone(), d);
         Ok(Write::Recorded)
@@ -159,6 +162,9 @@ impl State {
         if line.dispute.as_ref() != Some(&id) {
             return Err(Error::Conflict);
         }
+        if !self.case_evidence.insert(evidence.clone()) {
+            return Err(Error::Conflict);
+        }
         line.reviewed_at = at;
         line.dispute = None;
         self.resolutions.insert(id, (evidence, at));
@@ -174,10 +180,40 @@ impl Book {
         &self,
         external: impl IntoIterator<Item = (Reference, Nanos)>,
     ) -> Result<Vec<Difference>> {
-        let expected = self.read()?.documents();
+        self.read()?.reconcile(external)
+    }
+
+    /// Block payment and final profit publication on a disputed supplier invoice.
+    /// # Errors
+    /// Requires an unpaid invoice and unique review evidence in an open period.
+    pub fn dispute(&self, case: Dispute) -> Result<Write> {
+        self.post(Entry::Dispute(case))
+    }
+
+    /// Confirm an unchanged disputed invoice against a separate resolution document.
+    /// # Errors
+    /// Rejects missing, conflicting or closed cases, missing evidence and journal failures.
+    pub fn resolve(&self, id: &str, evidence: &str, at_ms: u64) -> Result<Write> {
+        self.post(Entry::Resolve(id.into(), evidence.into(), at_ms))
+    }
+}
+
+impl State {
+    pub(super) fn reconcile(
+        &self,
+        external: impl IntoIterator<Item = (Reference, Nanos)>,
+    ) -> Result<Vec<Difference>> {
+        let expected = self.documents();
         let mut supplied = BTreeMap::new();
         for (k, v) in external {
-            if !valid(&k.id) || !valid(&k.party) {
+            let id_ok = match k.source {
+                Source::Revenue => crate::entries::request_id(&k.id),
+                Source::Wallet => crate::entries::credit_id(&k.id),
+                Source::Receipt | Source::Invoice | Source::Payment | Source::Refund => {
+                    valid(&k.id)
+                }
+            };
+            if !id_ok || !valid(&k.party) {
                 return Err(Error::Invalid);
             }
             if supplied.insert(k, v).is_some() {
@@ -201,19 +237,5 @@ impl Book {
             external: Some(amount),
         }));
         Ok(out)
-    }
-
-    /// Block payment and final profit publication on a disputed supplier invoice.
-    /// # Errors
-    /// Requires an unpaid invoice and unique review evidence in an open period.
-    pub fn dispute(&self, case: Dispute) -> Result<Write> {
-        self.post(Entry::Dispute(case))
-    }
-
-    /// Confirm an unchanged disputed invoice against a separate resolution document.
-    /// # Errors
-    /// Rejects missing, conflicting or closed cases, missing evidence and journal failures.
-    pub fn resolve(&self, id: &str, evidence: &str, at_ms: u64) -> Result<Write> {
-        self.post(Entry::Resolve(id.into(), evidence.into(), at_ms))
     }
 }

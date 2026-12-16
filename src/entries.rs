@@ -87,6 +87,28 @@ pub(super) fn valid(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || b"-_./:@+".contains(&c))
 }
 
+pub(super) fn request_id(id: &str) -> bool {
+    (1..=255).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_graphic())
+}
+
+pub(super) fn credit_id(id: &str) -> bool {
+    !id.is_empty() && !id.contains('\0')
+}
+
+pub(super) fn escape_request(id: &str) -> String {
+    id.replace('%', "%25")
+        .replace('|', "%7C")
+        .replace('\n', "%0A")
+        .replace('\r', "%0D")
+}
+
+pub(super) fn unescape_request(id: &str) -> String {
+    id.replace("%0D", "\r")
+        .replace("%0A", "\n")
+        .replace("%7C", "|")
+        .replace("%25", "%")
+}
+
 fn number(raw: &str) -> Result<u64> {
     raw.parse().map_err(|_| Error::Corrupt)
 }
@@ -117,11 +139,22 @@ impl Entry {
             ),
             Self::Trade(t) => format!(
                 "T|{}|{}|{}|{}|{}|{}|{}",
-                t.account, t.request, t.sale, t.purchase, t.at_ms, t.revenue, t.estimated
+                t.account,
+                escape_request(&t.request),
+                t.sale,
+                t.purchase,
+                t.at_ms,
+                t.revenue,
+                t.estimated
             ),
             Self::Invoice(i) => format!(
                 "I|{}|{}|{}|{}|{}|{}",
-                i.id, i.account, i.request, i.supplier, i.at_ms, i.amount
+                i.id,
+                i.account,
+                escape_request(&i.request),
+                i.supplier,
+                i.at_ms,
+                i.amount
             ),
         }
     }
@@ -145,7 +178,7 @@ impl Entry {
             }),
             ["T", account, request, sale, purchase, at, revenue, estimated] => Self::Trade(Trade {
                 account: (*account).into(),
-                request: (*request).into(),
+                request: unescape_request(request),
                 sale: (*sale).into(),
                 purchase: (*purchase).into(),
                 at_ms: number(at)?,
@@ -155,7 +188,7 @@ impl Entry {
             ["I", id, account, request, supplier, at, amount] => Self::Invoice(Invoice {
                 id: (*id).into(),
                 account: (*account).into(),
-                request: (*request).into(),
+                request: unescape_request(request),
                 supplier: (*supplier).into(),
                 at_ms: number(at)?,
                 amount: number(amount)?,

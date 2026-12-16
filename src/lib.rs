@@ -21,6 +21,8 @@ mod tests {
     }
 }
 
+mod batch;
+pub use batch::{Batch, Reconciled};
 mod cash;
 mod entries;
 mod journal;
@@ -168,3 +170,6 @@ impl Book {
         Ok(line.profit())
     }
 }
+
+#[cfg(test)]
+mod document_tests;

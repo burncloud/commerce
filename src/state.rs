@@ -1,10 +1,11 @@
 //! Reconstruct validated documents in posting order.
 use crate::entries::valid;
 use crate::{Contract, Entry, Error, Invoice, Profit, Result, Side, Trade, Write};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 pub(super) struct State {
+    pub(super) case_evidence: BTreeSet<String>,
     pub(super) disputes: BTreeMap<String, crate::Dispute>,
     pub(super) resolutions: BTreeMap<String, (String, u64)>,
     pub(super) locked_before: u64,
@@ -85,7 +86,7 @@ impl State {
                 return Ok(Write::Recorded);
             }
         };
-        if at < self.locked_before && outcome == Write::Recorded {
+        if at == u64::MAX || (at < self.locked_before && outcome == Write::Recorded) {
             return Err(Error::OutOfTerm);
         }
         Ok(outcome)
@@ -117,7 +118,7 @@ impl State {
     }
 
     fn add_trade(&mut self, t: Trade) -> Result<Write> {
-        if !valid(&t.request) {
+        if !crate::entries::request_id(&t.request) {
             return Err(Error::Invalid);
         }
         let key = (t.account.clone(), t.request.clone());

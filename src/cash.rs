@@ -85,7 +85,7 @@ pub struct Settlement {
     pub cash: Option<(String, Nanos)>,
 }
 
-fn key(m: &Movement) -> &str {
+pub(super) fn key(m: &Movement) -> &str {
     match m {
         Movement::Credit { receipt, .. }
         | Movement::Refund { receipt, .. }
@@ -114,7 +114,10 @@ impl Movement {
                 account,
                 at_ms,
                 amount: Nanos(n),
-            } => format!("D|{receipt}|{credit}|{account}|{at_ms}|{n}"),
+            } => format!(
+                "D|{receipt}|{}|{account}|{at_ms}|{n}",
+                crate::entries::escape_request(credit)
+            ),
             Self::Apply {
                 id,
                 receipt,
@@ -122,7 +125,10 @@ impl Movement {
                 request,
                 at_ms,
                 amount: Nanos(n),
-            } => format!("A|{id}|{receipt}|{account}|{request}|{at_ms}|{n}"),
+            } => format!(
+                "A|{id}|{receipt}|{account}|{}|{at_ms}|{n}",
+                crate::entries::escape_request(request)
+            ),
             Self::Refund {
                 receipt,
                 allocation,
@@ -158,7 +164,7 @@ impl Movement {
         Ok(match parts {
             ["D", receipt, credit, account, at, n] => Self::Credit {
                 receipt: (*receipt).into(),
-                credit: (*credit).into(),
+                credit: crate::entries::unescape_request(credit),
                 account: (*account).into(),
                 at_ms: num(at)?,
                 amount: Nanos(num(n)?),
@@ -167,7 +173,7 @@ impl Movement {
                 id: (*id).into(),
                 receipt: (*receipt).into(),
                 account: (*account).into(),
-                request: (*request).into(),
+                request: crate::entries::unescape_request(request),
                 at_ms: num(at)?,
                 amount: Nanos(num(n)?),
             },
@@ -252,7 +258,7 @@ impl State {
                 amount,
                 ..
             } => {
-                if !valid(account) || !valid(credit) || amount.0 == 0 {
+                if !valid(account) || !crate::entries::credit_id(credit) || amount.0 == 0 {
                     return Err(Error::Invalid);
                 }
                 if !cash.credits.insert((account.clone(), credit.clone())) {

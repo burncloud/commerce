@@ -1,131 +1,56 @@
-# BurnCloud 业务实现仓库
+# BurnCloud Commerce
 
-契约类型在 [burncloud/next](https://github.com/burncloud/next)。
+本库在本地核对已经发生的销售、采购与收付款。应用只传入隔离测试数据。金额以整数纳美元记录，单据用 u64，汇总用 u128，毛利用 i128。账期使用 UTC 毫秒，含起点、不含终点。Commerce 保持独立，不修改 Next、网关和钱包，不发起支付，也不推断未批准的价格。
 
-`.github/workflows/ci.yml` 调用 [burncloud/ci](https://github.com/burncloud/ci) 的共享工作流，用来在另一个仓库里跑出真实的检查名。
+## 网关按账户核算毛利
 
-调用方用 `@latest`。burncloud/ci 每次合并后先打 `vX.Y.Z`，再把 `latest` 移到同一提交。其他浮动名（`v1`、`main`）禁止。
+本仓库的 Book 处理已验证的单据。网关账单验签和财务导入工具另行交付。
 
-## 用这个模板新建 crate 仓库
+## 本地 Book 业务流
 
-1. 用 GitHub 的模板仓库功能创建新仓库，或把本仓库里提交的文件复制到新仓库根目录。
-2. 这些文件放进**默认分支的第一笔提交**。不要靠之后的 pull request 补 `.github/`、`rust-toolchain.toml` 或 `Cargo.toml` 的 `[lints]`，防作弊检查会拒绝。
-3. 把包名、说明和库代码换成新 crate 的内容。保持 `edition`、`rust-version`、`[lints.rust] unsafe_code = "forbid"`，并重新生成后提交 `Cargo.lock`。
-4. 不引入第三方依赖时，不必提交 `supply-chain/`。一旦依赖来自 crates.io，或其他不是 `git+https://github.com/burncloud/` 的来源，就要 `cargo vet init` 并提交 `supply-chain/`，否则 `cargo vet` 会失败。
-5. 工具链继续用仓库根的 `rust-toolchain.toml`，不要改成浮动的 `stable`。
+1. 调用 Book::open 打开由可信财务操作员独占管理的本地目录。该对象可查看本账簿全部客户。对外服务必须自己鉴权并隔离租户。不能把整个账簿交给普通客户。
+2. 用 Book::contract 录入双方合同版本的唯一文档号、对手方、实际渠道、官方模型、计价与折扣凭据版本、服务期。相同主体、方向、模型、渠道的版本不得重叠。已录版本不能覆盖。中途修订尚无缩短历史版本的入口。
+3. 仅在外部钱包已结算后导入 Book::trade。销售与采购依据按客户和请求号关联。revenue 是原销售收入，estimated 是估算进价。无销售收入但有成本的请求可明确记录零收入。本地 Book 每个请求支持一条采购依据。网关多次尝试请用下方独立只读报表。
+4. 取得独立供应商最终账单后调用 Book::invoice。账单号指供应商内唯一行号。未取得凭证时 Book::profit 的 actual 为 None。Book::trace 可查看原合同、价格版本、账单、批次和争议。最终成本指经确认的采购负债，实付现金在期间报表中单列。
+5. Book::movement 记录外部已经核准的收款、分配、退款、供应商预付与整批结算凭据。账户充值不形成收入。Apply 不超过原始收款和未分配应收，Refund 不超过原分配的未退金额。一个批次可以用一笔预付和一笔现金付清多条账单。所有凭证号需带来源命名空间。同一单据重放无副作用，冲突拒绝，批次验证失败没有部分抵扣。该操作无银行授权，不调用真实支付服务。
+6. Book::reconcile 比较对方提供的完整明细表，区分缺少记录、额外记录和金额不符。调用者负责提供独立的钱包、回单、采购凭据。差异须由财务人员实际复核。Book::dispute 冻结未支付的争议发票并阻止发布实际毛利，Book::resolve 只支持单据原额经另一份证据确认。更改供应商发票金额与已付款后冲正未实施。批次入口可验证测试签名，外部签发机构归属待核。
+7. Book::margins 按服务发生期间归组，以查询时已知的最新确认和退款重算毛利。Book::statement 按各项实际入账时间计算期初、发生和期末。发票争议冻结支付，并保留已录应付。只有经过财务授权才可调用不可逆的 Book::close_before 拒绝早于水位的新增资金记录。该库不提供审批人认证。
 
-本模板不提交 `deny.toml`。共享工作流会从调用方仓库向上查找；找不到时使用 `burncloud/ci` 里的默认 `deny.toml`。只有策略和默认值不同时才在调用方提交自己的文件，而那个文件一旦提交就受保护。
+## 验收对应
 
-## 从本模板新建仓库后必须做的设置
+| 编号 | 本地代码及验证 | 尚需验证 |
+|---|---|---|
+| 5.8-01、02 | trade、trace。orders.rs 验重复、交叉客户、渠道不一致与八线程竞争 | 真实合同、钱包与供应商逐笔导入 |
+| 5.8-03、04 | contract。orders.rs 验左右边界、版本重叠和原价版本不可覆盖 | 电子合同来源与授权修订 |
+| 5.8-05 | Credit 和 reconcile。reconciliation.rs 验钱包与银行金额差、漏记和重复 | 真实收款单、签名、生产钱包对接 |
+| 5.8-06、07、08 | Advance、Settlement、available_advance。payments.rs 验预付冲抵、重复回单、并发重复支付和批次溢出 | 外部付款接口与跨机幂等 |
+| 5.8-09、10、11 | invoice、profit。orders.rs 和 payments.rs 验未知成本、实收、已结、退款和负毛利 | 正式核准的会计凭证及多采购行分摊 |
+| 5.8-12、13、14 | Book::margins 按服务期间汇总已确认成本与毛利 | 网关签名账单与外部财务授权 |
+| 5.8-15 | reconcile、dispute、resolve。reconciliation.rs 验多方核差、冻结和恢复 | 第三方原始文件认证与调账 |
+| 5.8-16、17、18 | 仅下方待定技术设计，无运行实现 | 先由业务方明确规则 |
+| 5.8-19 | statement。report.rs 验期初、变动、期末、迟到发票与锁账 | 外部总账、法定报表及跨币种规则 |
 
-下面的设置由新建仓库的人来做。本模板只把要求写在这里，不改组织设置，也不改任何仓库的规则集。
+## 待定技术设计
 
-调用方工作流 `.github/workflows/ci.yml` 的名字是 `CI`，不要改成 `Rust`。调用方用 `@latest`。burncloud/ci 每次合并后先打 `vX.Y.Z`，再把 `latest` 移到同一提交。其他浮动名（`v1`、`main`）禁止。检查名里的 `rust /` 来自 job id `rust`。
+任务书第 5.8 节要求未批准的商业规则仅做技术设计。本库没有套餐、订阅、自动退款或支付回调入口，缺少批准时没有默认业务动作。
 
-### 仓库必须公开
+- 套餐需先确定有效区间、额度单位、抵扣顺序、超额和退款。批准后以合同版本和权益实例为主键，原请求在同一事务中预占、确认或退回，测试两并发竞争最后一份额度。
+- 订阅需先确定续期、取消、暂停与宽限期。批准后按订阅和计费周期唯一记录履约，以版本检查拒绝旧通知，测试乱序及重复事件。
+- 支付需先确定收款方式、可信签发方、撤销与人工复核。批准后独立验签、按渠道及凭证去重、核对币种和收款主体，再以相同信用凭据调用钱包并回查。未确认的结果保持待核，不得用新付款号重新入账。
 
-仓库必须是 public。GitHub 免费套餐下，私有仓库用不了规则集和分支保护。
+## 持久化和限制
 
-### 单仓库规则集或分支保护
+按目录锁串行处理。每次重新验证已有单据，在原记录后追加一条并以写入临时文件、同步、原子重命名及 Unix 目录同步发布。未发布的临时文件不参与恢复。出现 Uncertain 时应回查并重放同一完整输入。文件校验只检出意外损坏，不提供抗篡改或旧快照回滚保护。需使用仅服务账户可访问的私有本地目录。未验证网络文件系统、多机锁、断电或 Windows 运行。单簿上限 16 MiB，每次全量重放且复制历史，适用小规模本地核验，未通过生产吞吐验收。账务库仍是原 PostgreSQL 钱包。
 
-规则集 JSON 以 [burncloud/ci 的 `docs/rulesets/crate-main.json`](https://github.com/burncloud/ci/blob/main/docs/rulesets/crate-main.json) 为准。本仓库不复制这份 JSON。
+## 复验
 
-在 `main` 上按那份 JSON 配置本仓库自己的规则集：
-
-- 禁止直接推送，禁止强推，合并必须走 pull request。
-- 至少 1 人批准，并且要求 Code Owner 审批。
-- 推了新提交之后，已有批准作废，需要重新审批。
-- 必需状态检查使用下面实测的 `rust / ...` 名字。每一项的 `integration_id` 都是 `15368`（GitHub Actions）。`rust / resolve` 的结论是 skipped，不要把它设为必需检查。
-- `bypass_actors` 使用 `{"actor_type":"RepositoryRole","actor_id":5,"bypass_mode":"pull_request"}`。这是仓库管理员，而且只能在 pull request 里绕过，用来合并改了受保护路径的 PR。
-- 免费套餐没有 `evaluate`。规则集先以 Disabled 建立，把 API 读回的内容和 `crate-main.json` 核对一致，再改成 Active。
-
-仓库设置里还要做两件事：外部贡献者的 pull request 在跑 Actions 之前必须先批准；关闭「允许 GitHub Actions 创建和批准 PR」。
-
-这次在私有调用方上实测到的 19 个检查名：
-
-| 检查名 | 设为必需 |
-| --- | --- |
-| `rust / lint / fmt` | 是 |
-| `rust / lint / clippy` | 是 |
-| `rust / lint / unsafe` | 是 |
-| `rust / test / cargo-test` | 是 |
-| `rust / test / doc-test` | 是 |
-| `rust / test / cargo-doc` | 是 |
-| `rust / test / msrv` | 是 |
-| `rust / test / extra-targets` | 是 |
-| `rust / test / wit` | 是 |
-| `rust / test / proptest` | 是 |
-| `rust / test / fuzz` | 是 |
-| `rust / test / mutants` | 是 |
-| `rust / supply-chain / deny` | 是 |
-| `rust / supply-chain / audit` | 是 |
-| `rust / supply-chain / vet` | 是 |
-| `rust / api / semver` | 是 |
-| `rust / api / capabilities` | 是 |
-| `rust / protect / protected-paths` | 是 |
-| `rust / resolve` | 否。结论是 skipped |
-
-### 审批账号
-
-`.github/CODEOWNERS` 用前导斜杠写出仓库根上的受保护路径。`**/Cargo.toml` 和 `**/build.rs` 覆盖 workspace 成员的清单和构建脚本。`Cargo.lock` 不在里面。
-
-每一行是 `@rustburn` 和 `@ivories`。rustburn 写代码，是仓库所有者，紧急时走管理员在 pull request 里的 bypass。ivories（GitHub id 12606587）负责审批，是 Code Owner。配好后执行：
-
-```bash
-gh api repos/{owner}/{repo}/codeowners/errors
-```
-
-返回的 `errors` 必须为空。然后再启用上一节的 Code Owner 审批。
-
-### 局限
-
-pull request 的作者可以修改 `.github/workflows/ci.yml`，例如换掉 `uses`，或把 job 改成空的。调用方这份 YAML 挡不住这种修改。`.github/` 已经交给 CODEOWNERS，安全性靠审批账号批准这些改动来兜底。
-
-## 受保护、不能在 pull request 里改的路径
-
-名单来自 `burncloud/ci` 的 `scripts/check-protected-paths.sh`。调用方不传 `protected-paths` 时用这份默认列表。名单匹配的是新增、修改和删除。
-
-| 路径 | 含义 |
-| --- | --- |
-| `.github/` | 工作流和 Actions 配置，包含本仓库的 `ci.yml` |
-| `.cargo/` | cargo 配置 |
-| `vendor/` | 厂商化依赖 |
-| `contracts/` | 契约文件 |
-| `supply-chain/` | `cargo vet` 的审计策略 |
-| `clippy.toml` | Clippy 配置 |
-| `rustfmt.toml` | rustfmt 配置 |
-| `deny.toml` | cargo-deny 配置 |
-| `rust-toolchain` | 旧式工具链文件 |
-| `rust-toolchain.toml` | 钉死的工具链 |
-| `unsafe-crates.txt` | 允许使用 unsafe 的包名 |
-| 删除仓库根 `Cargo.toml` | 不允许拿掉清单 |
-| `Cargo.toml` 的 `lints`、`workspace.lints`、`patch`、`replace` | 用 TOML 解析后比较，内容变化即失败 |
-
-豁免只在调用方和工作流定义仓库都是 `burncloud/ci` 时生效。本仓库改这些路径会失败。
-
-包名、`rust-version`、`publish` 和库代码不在上面的表里，可以在 pull request 中修改。`[lints]` 不行。
-
-## 本地复现
-
-需要 bash、jq、python3，以及 `rust-toolchain.toml` 里的 `1.100.0`（含 `clippy` 和 `rustfmt`）。在仓库根执行：
+从本仓库根目录运行，Rust 1.100.0。Book 库无第三方依赖。
 
 ```bash
 cargo fmt --all --check
-cargo clippy --locked --workspace --all-targets --all-features -- -D warnings -W clippy::pedantic -D clippy::allow_attributes_without_reason
-cargo test --locked --workspace --all-targets --all-features
-cargo test --locked --workspace --doc
-RUSTDOCFLAGS='-D warnings' cargo doc --locked --workspace --no-deps --all-features
+bash ../ci/scripts/run-clippy.sh .
+python3 ../ci/scripts/check-comments.py .
+cargo test --offline --locked --workspace --all-targets --all-features
+cargo test --offline --locked --workspace --doc
+RUSTDOCFLAGS="-D warnings" cargo doc --offline --locked --workspace --no-deps --all-features
 ```
-
-供应链三项需要与 `burncloud/ci` 相同的工具版本：cargo-deny 0.22.0、cargo-audit 0.23.0、cargo-vet 0.10.3。本仓库没有 `deny.toml`，deny 要显式指向那次提交里的默认文件：
-
-```bash
-git clone https://github.com/burncloud/ci.git .burncloud-ci
-git -C .burncloud-ci checkout latest
-cargo deny --config .burncloud-ci/deny.toml --manifest-path Cargo.toml check
-cargo audit
-bash .burncloud-ci/scripts/run-cargo-vet.sh .
-bash .burncloud-ci/scripts/check-unsafe.sh .
-```
-
-`cargo audit` 在没有 `Cargo.lock` 时会失败，所以锁文件必须提交。没有第三方依赖时，`run-cargo-vet.sh` 用临时空策略运行 `cargo vet`，不需要把 `supply-chain/` 提交进仓库。
