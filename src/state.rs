@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub(super) struct State {
+    pub(super) locked_before: u64,
     pub(super) contracts: BTreeMap<String, Contract>,
     pub(super) orders: BTreeMap<(String, String), Line>,
     pub(super) bills: BTreeMap<(String, String), (String, String)>,
@@ -12,6 +13,8 @@ pub(super) struct State {
 }
 
 pub(super) struct Line {
+    pub(super) dispute: Option<String>,
+    pub(super) reviewed_at: u64,
     pub(super) trade: Trade,
     pub(super) receivable: u64,
     pub(super) refunded: u64,
@@ -58,12 +61,26 @@ impl State {
     }
 
     pub(super) fn apply(&mut self, entry: Entry) -> Result<Write> {
-        match entry {
-            Entry::Cash(m) => self.record(m),
-            Entry::Contract(c) => self.add_contract(c),
-            Entry::Trade(t) => self.add_trade(t),
-            Entry::Invoice(i) => self.add_invoice(i),
+        let (at, outcome) = match entry {
+            Entry::Trade(t) => (t.at_ms, self.add_trade(t)?),
+            Entry::Invoice(i) => (i.at_ms, self.add_invoice(i)?),
+            Entry::Cash(m) => (m.at(), self.record(m)?),
+            Entry::Contract(c) => return self.add_contract(c),
+            Entry::Close(end) => {
+                if end == 0 || end < self.locked_before {
+                    return Err(Error::OutOfTerm);
+                }
+                if end == self.locked_before {
+                    return Ok(Write::Replay);
+                }
+                self.locked_before = end;
+                return Ok(Write::Recorded);
+            }
+        };
+        if at < self.locked_before && outcome == Write::Recorded {
+            return Err(Error::OutOfTerm);
         }
+        Ok(outcome)
     }
 
     fn add_contract(&mut self, c: Contract) -> Result<Write> {
@@ -118,6 +135,8 @@ impl State {
         self.orders.insert(
             key,
             Line {
+                dispute: None,
+                reviewed_at: 0,
                 receivable: t.revenue,
                 refunded: 0,
                 trade: t,
@@ -158,6 +177,7 @@ impl State {
         {
             return Err(Error::Conflict);
         }
+        line.reviewed_at = i.at_ms;
         line.invoice = Some(i);
         Ok(Write::Recorded)
     }

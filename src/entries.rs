@@ -75,6 +75,7 @@ pub(super) enum Entry {
     Trade(Trade),
     Invoice(Invoice),
     Cash(crate::Movement),
+    Close(u64),
 }
 
 pub(super) fn valid(id: &str) -> bool {
@@ -91,6 +92,7 @@ fn number(raw: &str) -> Result<u64> {
 impl Entry {
     pub(super) fn encode(&self) -> String {
         match self {
+            Self::Close(at) => format!("L|{at}"),
             Self::Cash(m) => m.encode(),
             Self::Contract(c) => format!(
                 "C|{}|{}|{}|{}|{}|{}|{}|{}",
@@ -151,6 +153,7 @@ impl Entry {
                 at_ms: number(at)?,
                 amount: number(amount)?,
             }),
+            ["L", at] => Self::Close(number(at)?),
             other => Self::Cash(crate::Movement::decode(other)?),
         };
         if event.encode() != line {
