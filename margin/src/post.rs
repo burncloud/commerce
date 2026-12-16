@@ -37,6 +37,8 @@ struct Order {
     expires_ms: u64,
     currency: String,
     posted_ms: u64,
+    #[serde(default)]
+    invoice_times: Vec<(String, u64)>,
     report_from: u64,
     report_until: u64,
     contracts: Vec<Contract>,
@@ -131,6 +133,21 @@ fn archive(dir: &Path, control: &str, raw: &str) -> Result<String> {
     Ok(id)
 }
 
+fn apply_invoice_times(invoices: &mut [Invoice], times: Vec<(String, u64)>) -> Result<()> {
+    ensure(times.len() <= invoices.len(), INVALID)?;
+    let mut remaining = std::collections::BTreeMap::new();
+    for (id, at) in times {
+        ensure(remaining.insert(id, at).is_none(), INVALID)?;
+    }
+    for invoice in invoices {
+        if let Some(at) = remaining.remove(&invoice.id) {
+            ensure(at <= invoice.at_ms, INVALID)?;
+            invoice.at_ms = at;
+        }
+    }
+    ensure(remaining.is_empty(), INVALID)
+}
+
 struct Import {
     batch: Batch,
     sources: Vec<(Reference, Nanos)>,
@@ -219,6 +236,7 @@ impl Import {
             }
             details.push(detail);
         }
+        apply_invoice_times(&mut batch.invoices, order.invoice_times)?;
         details.extend(charges.unmatched()?);
         for detail in &details {
             if detail["request"].is_null() {
@@ -414,4 +432,33 @@ pub(super) fn run() -> Result<(Value, bool)> {
         "due":due,"pending":result.pending,"missing_movements":result.missing_movements,"disputes":result.disputes,"details":import.details,"differences":differences,"complete":complete}),
         complete,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{apply_invoice_times, Invoice};
+
+    #[test]
+    fn mixed_invoice_times_are_explicit_and_match_exactly_once() {
+        let line = |id: &str| Invoice {
+            id: id.into(),
+            account: "alice".into(),
+            request: id.into(),
+            supplier: "vendor".into(),
+            at_ms: 30,
+            amount: 71,
+        };
+        let mut invoices = [line("a"), line("b")];
+        apply_invoice_times(&mut invoices, Vec::new()).unwrap();
+        assert_eq!(invoices, [line("a"), line("b")]);
+        apply_invoice_times(&mut invoices, vec![("a".into(), 15)]).unwrap();
+        assert_eq!((invoices[0].at_ms, invoices[1].at_ms), (15, 30));
+        for times in [
+            vec![("x".into(), 10)],
+            vec![("a".into(), 15), ("a".into(), 15)],
+            vec![("b".into(), 31)],
+        ] {
+            assert!(apply_invoice_times(&mut invoices, times).is_err());
+        }
+    }
 }

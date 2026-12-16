@@ -11,6 +11,9 @@ SELECT a.request,a.trace::text,a.channel,a.upstream_model,a.quote,a.registered_m
        r.status,r.local_rejection,(a.trace=t.trace) AS last_attempt,h.state,
        u.input_tokens,u.cached_input_tokens,u.output_tokens,fees.revenue,
        (d.trace IS NOT NULL AND h.currency='usd' AND a.registered_ms >= $2 AND a.registered_ms < $3
+        AND v.id IS NOT NULL AND o.id IS NOT NULL AND v.cost_currency='USD'
+        AND a.quote::jsonb->'selling'=jsonb_build_array(v.input_minor,v.cached_input_minor,v.output_minor)
+        AND a.quote::jsonb->'cost'=jsonb_build_array(v.cost_input_minor,v.cost_cached_input_minor,v.cost_output_minor)
         AND d.accepted=coalesce(final.status BETWEEN 200 AND 299,false)
         AND d.rejected_status IS NOT DISTINCT FROM (CASE WHEN final.status>=300 THEN final.status END)
         AND h.state IN ('settled','released')

@@ -240,3 +240,52 @@ fn no_posting_can_escape_the_last_half_open_period() {
         Err(Error::Missing)
     ));
 }
+
+#[test]
+fn partial_invoice_import_can_finish_after_close_without_rewriting_history() {
+    let b = setup();
+    let mut other = trade();
+    other.request = "req2".into();
+    let mut first = invoice();
+    first.at_ms = 15;
+    let mut late = invoice();
+    late.request.clone_from(&other.request);
+    late.id = "bill2".into();
+    late.at_ms = 30;
+    let import = |invoices| {
+        b.book.import(
+            commerce::Batch {
+                trades: vec![trade(), other.clone()],
+                invoices,
+                ..commerce::Batch::default()
+            },
+            0,
+            40,
+            Vec::new(),
+        )
+    };
+    let initial = import(vec![first.clone()]).unwrap();
+    assert_eq!(initial.added, 3);
+    assert_eq!(initial.pending, [("alice".to_owned(), "req2".to_owned())]);
+    b.book.close_before(20).unwrap();
+    let mut changed = first.clone();
+    changed.at_ms = 30;
+    assert!(matches!(
+        import(vec![changed, late.clone()]),
+        Err(Error::Conflict)
+    ));
+    let mut backdated = late.clone();
+    backdated.at_ms = 15;
+    assert!(matches!(
+        import(vec![first.clone(), backdated]),
+        Err(Error::OutOfTerm)
+    ));
+    let both = vec![first, late];
+    let completed = import(both.clone()).unwrap();
+    assert_eq!(completed.added, 1);
+    assert_eq!(completed.pending, Vec::<(String, String)>::new());
+    assert_eq!(import(both).unwrap().added, 0);
+    let book = Book::open(&b.dir).unwrap();
+    assert_eq!(book.statement(0, 20).unwrap().changes.billed, 71);
+    assert_eq!(book.statement(20, 40).unwrap().changes.billed, 71);
+}
